@@ -12,4 +12,4 @@ Jeder Push auf `main` baut `ghcr.io/herrbenn/b3nscan-website:latest` (static-web
 docker compose pull && docker compose up -d
 ```
 
-Der Container lauscht auf Port `8080`; der Reverse Proxy leitet `scanner.b3ncloud.net` auf `http://<docker-host>:8080` weiter. Health-Check: `/health`.
+Der Container hängt im externen Docker-Netz `cybernews_default` und lauscht auf Port `3005`; der Reverse Proxy im selben Netz leitet `scanner.b3ncloud.net` auf `http://b3nscan-website:3005` weiter. Health-Check: `/health`.

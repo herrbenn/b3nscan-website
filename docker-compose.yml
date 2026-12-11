@@ -7,6 +7,11 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # Der Reverse Proxy leitet scanner.b3ncloud.net hierher weiter: http://<docker-host>:8080
+    # Der Reverse Proxy im Netz cybernews_default leitet scanner.b3ncloud.net auf http://b3nscan-website:3005 weiter.
+    networks: [cybernews_default]
     ports:
-      - "8080:8080"
+      - "127.0.0.1:3005:3005"
+
+networks:
+  cybernews_default:
+    external: true
