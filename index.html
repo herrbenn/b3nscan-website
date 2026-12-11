@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B3nScan – DFIR-Triage für Windows nach einem AV-Alarm</title>
+<meta name="description" content="B3nHunt beantwortet nach einem Virenscanner-Alarm: Wurde die Datei ausgeführt, und hat sie Spuren hinterlassen? PowerShell, ohne Installation, verändert standardmäßig nichts.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2317202C'/><path d='M0 22 L22 0 H32 L0 32Z' fill='%23F2C230'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #E9EEF3;
+    --card: #F7F9FB;
+    --ink: #17202C;
+    --ink-2: #4A5668;
+    --line: #C9D2DC;
+    --tape: #F2C230;
+    --crit: #B8322A;
+    --susp: #A86400;
+    --info: #3D6E99;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 1.0625rem/1.6 "Archivo", system-ui, sans-serif;
+    font-variation-settings: "wdth" 100;
+  }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+  .wrap { max-width: 72rem; margin: 0 auto; padding: 0 1.5rem; }
+
+  header.top { display: flex; align-items: center; justify-content: space-between; padding: 1.25rem 0; }
+  .brand { display: flex; align-items: center; gap: .6rem; font-weight: 800; font-variation-settings: "wdth" 125; text-decoration: none; font-size: 1.15rem; }
+  .brand svg { width: 28px; height: 28px; }
+  nav.top a { text-decoration: none; margin-left: 1.5rem; color: var(--ink-2); font-weight: 500; }
+  nav.top a:hover { color: var(--ink); }
+
+  .hero { display: grid; grid-template-columns: 1.25fr 1fr; gap: 3rem; align-items: center; padding: 3.5rem 0 4.5rem; }
+  .hero h1 {
+    margin: 0 0 1.5rem;
+    font-weight: 850;
+    font-variation-settings: "wdth" 125;
+    font-size: clamp(2.3rem, 5.2vw, 4.1rem);
+    line-height: 1.02;
+    letter-spacing: -.02em;
+  }
+  .hero h1 span { display: block; }
+  .hero h1 span + span { color: var(--ink-2); }
+  .hero p.lead { font-size: 1.2rem; max-width: 34em; margin: 0 0 2rem; color: var(--ink-2); }
+  .actions { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; gap: .55rem;
+    padding: .9rem 1.4rem; border-radius: 10px;
+    font-weight: 700; text-decoration: none; font-size: 1rem;
+    border: 2px solid var(--ink);
+    transition: transform .12s ease, background .12s ease;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn svg { width: 20px; height: 20px; flex: none; }
+  .btn-primary { background: var(--ink); color: var(--paper); }
+  .btn-primary:hover { background: #26334A; }
+  .btn-ghost { background: transparent; }
+  .btn-ghost:hover { background: var(--card); }
+  .meta { margin-top: .9rem; font-size: .9rem; color: var(--ink-2); }
+
+  .report {
+    margin: 0;
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 1px 0 var(--line), 0 18px 40px -24px rgba(23,32,44,.45);
+    overflow: hidden; font-size: .95rem;
+  }
+  .report-head { display: flex; justify-content: space-between; align-items: baseline; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); }
+  .report-head strong { font-variation-settings: "wdth" 110; }
+  .report-head small { color: var(--ink-2); }
+  .verdict { padding: 1.1rem 1.25rem; border-left: 6px solid var(--crit); background: #F6E7E5; }
+  .verdict b { display: block; font-size: 1.15rem; font-variation-settings: "wdth" 115; }
+  .verdict span { color: var(--ink-2); }
+  .finding { display: grid; grid-template-columns: auto 1fr auto; gap: .25rem .8rem; padding: .85rem 1.25rem; border-top: 1px solid var(--line); align-items: baseline; }
+  .finding .why { grid-column: 2 / 4; color: var(--ink-2); font-size: .88rem; }
+  .finding .score { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sev { font-size: .78rem; font-weight: 700; padding: .12rem .5rem; border-radius: 999px; color: #fff; }
+  .sev.crit { background: var(--crit); }
+  .sev.susp { background: var(--susp); }
+
+  /* Absperrband: das eine laute Element der Seite */
+  .tape { background: repeating-linear-gradient(-45deg, var(--tape) 0 28px, var(--ink) 28px 40px); padding: 14px 0; }
+  .tape p {
+    margin: 0; background: var(--tape); text-align: center;
+    padding: 1rem 1.5rem;
+    font-weight: 850; font-variation-settings: "wdth" 125;
+    font-size: clamp(1.15rem, 2.6vw, 1.7rem); letter-spacing: -.01em;
+  }
+  .tape p small { display: block; font-weight: 500; font-variation-settings: "wdth" 100; font-size: 1rem; margin-top: .25rem; }
+
+  section { padding: 5rem 0 0; }
+  h2 { font-weight: 800; font-variation-settings: "wdth" 120; font-size: clamp(1.7rem, 3.2vw, 2.4rem); line-height: 1.1; margin: 0 0 1rem; letter-spacing: -.01em; }
+  h3 { font-weight: 750; font-variation-settings: "wdth" 110; font-size: 1.25rem; margin: 0 0 .75rem; }
+  .intro { max-width: 40em; color: var(--ink-2); margin: 0 0 2.5rem; }
+
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; }
+  .checks ul { list-style: none; padding: 0; margin: 0; }
+  .checks li { padding: .55rem 0; border-top: 1px solid var(--line); }
+  .checks li:last-child { border-bottom: 1px solid var(--line); }
+
+  .score-scale { display: flex; margin-top: 3rem; border-radius: 10px; overflow: hidden; font-size: .95rem; }
+  .score-scale div { padding: .8rem 1rem; color: #fff; }
+  .score-scale b { display: block; }
+
+  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0; display: grid; gap: 1.5rem; max-width: 52rem; }
+  ol.steps li { counter-increment: s; display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 1rem; }
+  ol.steps li::before {
+    content: counter(s); font-weight: 850; font-variation-settings: "wdth" 125; font-size: 1.4rem;
+    width: 3rem; height: 3rem; display: grid; place-items: center;
+    border: 2px solid var(--ink); border-radius: 50%;
+  }
+  ol.steps h3 { margin: .55rem 0 .25rem; }
+  ol.steps p { margin: 0; color: var(--ink-2); }
+  code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .9em; }
+  pre { background: var(--ink); color: #E9EEF3; padding: .9rem 1.1rem; border-radius: 10px; overflow-x: auto; margin: .6rem 0 0; }
+  p code { background: #DCE3EA; padding: .1em .35em; border-radius: 4px; }
+
+  .packages { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .pkg { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 1.5rem; display: flex; flex-direction: column; gap: .75rem; }
+  .pkg.main { border: 2px solid var(--ink); }
+  .pkg h3 { margin: 0; }
+  .pkg p { margin: 0; color: var(--ink-2); }
+  .pkg .hash { font-family: ui-monospace, Consolas, monospace; font-size: .75rem; word-break: break-all; color: var(--ink-2); }
+  .pkg .btn { align-self: flex-start; margin-top: auto; }
+
+  footer { margin-top: 6rem; padding: 2rem 0 3rem; border-top: 1px solid var(--line); color: var(--ink-2); font-size: .95rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+
+  @media (max-width: 860px) {
+    .hero, .checks, .packages { grid-template-columns: 1fr; }
+    .hero { padding-top: 1.5rem; gap: 2.5rem; }
+    nav.top a:not(.gh) { display: none; }
+    .score-scale { flex-direction: column; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .report { animation: drop .6s cubic-bezier(.2,.8,.2,1) .15s both; }
+    @keyframes drop { from { opacity: 0; transform: translateY(14px) rotate(-1deg); } }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="6" fill="#17202C"/><path d="M0 22 L22 0 H32 L0 32Z" fill="#F2C230"/></svg>
+      B3nScan
+    </a>
+    <nav class="top">
+      <a href="#pruefung">Prüfungen</a>
+      <a href="#bedienung">Bedienung</a>
+      <a href="#download">Download</a>
+      <a class="gh" href="https://github.com/herrbenn/b3nscan">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="hero">
+    <div>
+      <h1><span>Wurde sie ausgeführt?</span><span>Hat sie Spuren hinterlassen?</span></h1>
+      <p class="lead">Der Virenscanner hat eine Datei gemeldet. B3nHunt untersucht den Windows-Rechner und beantwortet genau diese zwei Fragen – mit Urteil, begründetem Score je Fund und Timeline.</p>
+      <div class="actions">
+        <a class="btn btn-primary" id="dl-main" href="https://github.com/herrbenn/b3nscan/releases/latest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
+          <span id="dl-main-label">B3nHunt herunterladen</span>
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/herrbenn/b3nscan">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.770 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.56-.29-5.25-1.28-5.25-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>
+          Quellcode auf GitHub
+        </a>
+      </div>
+      <p class="meta">Windows 10/11 und Server 2016+, PowerShell 5.1, Adminrechte. Keine Installation.</p>
+    </div>
+
+    <figure class="report" aria-label="Beispiel eines B3nHunt-Berichts">
+      <div class="report-head"><strong>Zusammenfassung</strong><small>Beispielbericht</small></div>
+      <div class="verdict">
+        <b>Ausgeführt, Persistenz gefunden</b>
+        <span>Empfehlung: Neuaufsetzen</span>
+      </div>
+      <div class="finding">
+        <span class="sev crit">Kritisch</span><span>Run-Key startet die gemeldete Datei</span><span class="score">95</span>
+        <span class="why">SHA256 identisch mit der gemeldeten Datei, Pfad unter AppData</span>
+      </div>
+      <div class="finding">
+        <span class="sev crit">Kritisch</span><span>Prefetch: 3 Ausführungen</span><span class="score">80</span>
+        <span class="why">Erste Ausführung 4 Minuten vor dem Alarm</span>
+      </div>
+      <div class="finding">
+        <span class="sev susp">Verdächtig</span><span>Versteckte geplante Aufgabe</span><span class="score">35</span>
+        <span class="why">Sicherheitsbeschreibung entfernt, Ziel unsigniert</span>
+      </div>
+    </figure>
+  </main>
+</div>
+
+<div class="tape">
+  <p>Standardmäßig wird nichts verändert.<small>Bereinigung nur auf Wunsch, jede Aktion einzeln bestätigt und vorher gesichert.</small></p>
+</div>
+
+<div class="wrap">
+  <section id="pruefung">
+    <h2>Was B3nHunt prüft</h2>
+    <p class="intro">Ausgangspunkt ist die gemeldete Datei: Pfad, SHA256 oder nur der Dateiname, falls sie schon gelöscht oder in Quarantäne ist. Ohne Angabe läuft eine allgemeine Kompromittierungsprüfung der letzten 7 Tage.</p>
+    <div class="checks">
+      <div>
+        <h3>Ausführung: wann, von wem, wodurch</h3>
+        <ul>
+          <li>Prefetch, Amcache, Shimcache</li>
+          <li>BAM und UserAssist</li>
+          <li>Prozessstarts aus Ereignis 4688 und Sysmon</li>
+          <li>PowerShell-Logs</li>
+          <li>LNK-Dateien und JumpLists</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Persistenz und andere Schadspuren</h3>
+        <ul>
+          <li>Run-Keys, Dienste, geplante Aufgaben inkl. versteckter</li>
+          <li>WMI-Subscriptions, COM, IFEO und Winlogon</li>
+          <li>Office und Browser-Erweiterungen</li>
+          <li>Defender-Ausnahmen und Konten</li>
+          <li>hosts-Datei und Proxy</li>
+        </ul>
+      </div>
+    </div>
+    <div class="score-scale" role="list" aria-label="Score-Stufen">
+      <div role="listitem" style="background:var(--info);flex:25"><b>Info</b>unter 25 Punkte</div>
+      <div role="listitem" style="background:var(--susp);flex:35"><b>Verdächtig</b>25 bis 59 Punkte</div>
+      <div role="listitem" style="background:var(--crit);flex:40"><b>Kritisch</b>ab 60 Punkte</div>
+    </div>
+  </section>
+
+  <section id="bedienung">
+    <h2>So läuft eine Untersuchung</h2>
+    <p class="intro">Alles läuft mit Bordmitteln von Windows, ohne Zusatzmodule. Remote-Rechner werden über WinRM untersucht.</p>
+    <ol class="steps">
+      <li><div><h3>Ordner kopieren</h3><p>ZIP entpacken und auf den Analyse- oder Zielrechner kopieren, zum Beispiel per USB-Stick.</p></div></li>
+      <li><div><h3>Ziel eintragen</h3><p>In <code>B3nHunt.ps1</code> den Block KONFIGURATION anpassen: gemeldete Datei, Alarmzeit, optional Zielrechner.</p></div></li>
+      <li><div><h3>Als Administrator starten</h3><pre>powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\B3nHunt.ps1</pre></div></li>
+      <li><div><h3>Bericht lesen</h3><p>Unter <code>Reports\</code> liegt der HTML-Bericht, dazu JSON und eine CSV-Timeline. Zuerst die Zusammenfassung lesen, dann „Grenzen dieser Untersuchung“: Was dort steht, wurde nicht geprüft.</p></div></li>
+    </ol>
+  </section>
+
+  <section id="download">
+    <h2>Download</h2>
+    <p class="intro"><span id="rel-info">Die Pakete kommen direkt aus dem neuesten GitHub-Release.</span> Prüfe die SHA256-Summe nach dem Download, zum Beispiel mit <code>Get-FileHash</code>.</p>
+    <div class="packages">
+      <div class="pkg main">
+        <h3>B3nHunt</h3>
+        <p>Das Werkzeug mit Allowlist, Mustern und Selbsttest.</p>
+        <span class="hash" id="hash-main">SHA256 57C27F49B14807DADCEA6DE25EC02517DDF7FC891B011F00B7FD0043674C6547</span>
+        <a class="btn btn-primary" id="dl-pkg-main" href="https://github.com/herrbenn/b3nscan/releases/latest">ZIP herunterladen</a>
+      </div>
+      <div class="pkg">
+        <h3>B3nHunt mit YARA</h3>
+        <p>Zusätzlich YARA-Regeln und <code>yara64.exe</code> für die Dateiprüfung.</p>
+        <span class="hash" id="hash-yara">SHA256 A970B6B884C7DEBAC07C8935971066FAA00601D3F440F4A04BC16BE727EE8193</span>
+        <a class="btn btn-ghost" id="dl-pkg-yara" href="https://github.com/herrbenn/b3nscan/releases/latest">ZIP herunterladen</a>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>B3nScan – DFIR-Triage für Windows</span>
+    <a href="https://github.com/herrbenn/b3nscan">github.com/herrbenn/b3nscan</a>
+  </footer>
+</div>
+
+<script>
+// Holt das neueste Release, damit die Buttons nie ein Website-Update brauchen; bei Fehler bleiben die Links auf /releases/latest.
+fetch('https://api.github.com/repos/herrbenn/b3nscan/releases/latest')
+  .then(r => r.ok ? r.json() : Promise.reject(r.status))
+  .then(rel => {
+    const zips = rel.assets.filter(a => a.name.endsWith('.zip'));
+    const set = (asset, ids, hashId) => {
+      if (!asset) return;
+      ids.forEach(id => { document.getElementById(id).href = asset.browser_download_url; });
+      if (asset.digest) document.getElementById(hashId).textContent = 'SHA256 ' + asset.digest.replace(/^sha256:/, '').toUpperCase();
+    };
+    set(zips.find(a => !/yara/i.test(a.name)), ['dl-main', 'dl-pkg-main'], 'hash-main');
+    set(zips.find(a => /yara/i.test(a.name)), ['dl-pkg-yara'], 'hash-yara');
+    document.getElementById('dl-main-label').textContent = 'B3nHunt ' + rel.tag_name + ' herunterladen';
+    document.getElementById('rel-info').textContent = 'Version ' + rel.tag_name + ' vom ' + new Date(rel.published_at).toLocaleDateString('de-DE') + ', direkt aus dem GitHub-Release.';
+  })
+  .catch(() => {});
+</script>
+</body>
+</html>
