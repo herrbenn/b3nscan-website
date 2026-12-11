@@ -9,8 +9,6 @@ services:
     security_opt: ["no-new-privileges:true"]
     # Der Reverse Proxy im Netz cybernews_default leitet scanner.b3ncloud.net auf http://b3nscan-website:3005 weiter.
     networks: [cybernews_default]
-    ports:
-      - "127.0.0.1:3005:3005"
 
 networks:
   cybernews_default:
