@@ -1,0 +1,12 @@
+services:
+  b3nscan-website:
+    image: ghcr.io/herrbenn/b3nscan-website:latest
+    build: .
+    container_name: b3nscan-website
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Der Reverse Proxy leitet scanner.b3ncloud.net hierher weiter: http://<docker-host>:8080
+    ports:
+      - "8080:8080"
